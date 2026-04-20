@@ -54,8 +54,6 @@
                     return;
                 }
 
-                localStorage.setItem("access_token", data.access_token);
-                localStorage.setItem("username", payload.username);
                 statusText.textContent = "Вход выполнен. Открываем кабинет...";
                 setTimeout(() => {
                     window.location.href = "/files-page";

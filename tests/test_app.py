@@ -30,9 +30,6 @@ class AppSmokeTests(unittest.TestCase):
             self.client.__exit__(None, None, None)
         self.temp_dir.cleanup()
 
-    def _auth_headers(self, token: str) -> dict[str, str]:
-        return {"Authorization": f"Bearer {token}"}
-
     def _run_smoke_flow(self):
         register_response = self.client.post(
             "/register",
@@ -46,16 +43,15 @@ class AppSmokeTests(unittest.TestCase):
             json={"username": "alice", "password": "secret123"},
         )
         self.assertEqual(login_response.status_code, 200)
-        token = login_response.json()["access_token"]
-        headers = self._auth_headers(token)
+        self.assertEqual(login_response.json()["message"], "Login successful")
+        self.assertIn("session_token=", login_response.headers.get("set-cookie", ""))
 
-        me_response = self.client.get("/me", headers=headers)
+        me_response = self.client.get("/me")
         self.assertEqual(me_response.status_code, 200)
         self.assertEqual(me_response.json()["username"], "alice")
 
         upload_response = self.client.post(
             "/upload-excel",
-            headers=headers,
             files={
                 "file": (
                     "report.xlsx",
@@ -70,7 +66,7 @@ class AppSmokeTests(unittest.TestCase):
         self.assertEqual(upload_payload["filename"], "1.xlsx")
         self.assertEqual(upload_payload["original_filename"], "report.xlsx")
 
-        files_db_response = self.client.get("/my-files-db", headers=headers)
+        files_db_response = self.client.get("/my-files-db")
         self.assertEqual(files_db_response.status_code, 200)
         files_db_payload = files_db_response.json()["files"]
         self.assertEqual(len(files_db_payload), 1)
@@ -79,7 +75,6 @@ class AppSmokeTests(unittest.TestCase):
 
         rename_response = self.client.put(
             "/rename-excel/1.xlsx",
-            headers=headers,
             json={"new_filename": "renamed.xlsx"},
         )
         self.assertEqual(rename_response.status_code, 200)
@@ -87,23 +82,27 @@ class AppSmokeTests(unittest.TestCase):
         self.assertEqual(rename_payload["new_filename"], "renamed.xlsx")
         self.assertEqual(rename_payload["original_filename"], "report.xlsx")
 
-        files_after_rename_response = self.client.get("/my-files-db", headers=headers)
+        files_after_rename_response = self.client.get("/my-files-db")
         self.assertEqual(files_after_rename_response.status_code, 200)
         files_after_rename = files_after_rename_response.json()["files"]
         self.assertEqual(files_after_rename[0]["filename"], "renamed.xlsx")
         self.assertEqual(files_after_rename[0]["original_filename"], "report.xlsx")
 
-        download_response = self.client.get("/download-excel/renamed.xlsx", headers=headers)
+        download_response = self.client.get("/download-excel/renamed.xlsx")
         self.assertEqual(download_response.status_code, 200)
         self.assertEqual(download_response.content, b"fake-excel-content")
 
-        delete_response = self.client.delete("/delete-excel/renamed.xlsx", headers=headers)
+        delete_response = self.client.delete("/delete-excel/renamed.xlsx")
         self.assertEqual(delete_response.status_code, 200)
         self.assertEqual(delete_response.json()["filename"], "renamed.xlsx")
 
-        files_after_delete_response = self.client.get("/my-files-db", headers=headers)
+        files_after_delete_response = self.client.get("/my-files-db")
         self.assertEqual(files_after_delete_response.status_code, 200)
         self.assertEqual(files_after_delete_response.json()["files"], [])
+
+        logout_response = self.client.post("/logout")
+        self.assertEqual(logout_response.status_code, 200)
+        self.assertEqual(logout_response.json()["message"], "Logout successful")
 
         user_dirs = list(self.uploads_path.iterdir())
         self.assertEqual(len(user_dirs), 1)

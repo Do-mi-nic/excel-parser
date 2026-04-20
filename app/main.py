@@ -3,9 +3,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import jwt
-from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile, status
-from fastapi.responses import FileResponse
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi import Cookie, Depends, FastAPI, File, HTTPException, Request, Response, UploadFile, status
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -27,12 +26,12 @@ from app.schemas import (
 from app.security import ALGORITHM, SECRET_KEY, create_access_token, hash_password, verify_password
 
 
-security = HTTPBearer()
 BASE_DIR = Path(__file__).resolve().parent.parent
 UPLOADS_DIR = BASE_DIR / "uploads"
 TEMPLATES_DIR = BASE_DIR / "templates"
 STATIC_DIR = BASE_DIR / "static"
 ALLOWED_EXCEL_EXTENSIONS = {".xlsx", ".xls", ".xlsm"}
+SESSION_COOKIE_NAME = "session_token"
 
 
 @asynccontextmanager
@@ -134,21 +133,44 @@ def get_user_file_path(username: str, filename: str):
     return file_path, folder_name, file_record
 
 
-def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)) -> str:
-    token = credentials.credentials
+def set_session_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=token,
+        httponly=True,
+        samesite="lax",
+        secure=False,
+        max_age=60 * 30,
+        path="/",
+    )
+
+
+def clear_session_cookie(response: Response) -> None:
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        path="/",
+    )
+
+
+def get_username_from_session_token(session_token: str | None) -> str | None:
+    if not session_token:
+        return None
+
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-    except jwt.InvalidTokenError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired token",
-        ) from exc
+        payload = jwt.decode(session_token, SECRET_KEY, algorithms=[ALGORITHM])
+    except jwt.InvalidTokenError:
+        return None
 
     username = payload.get("sub")
+    return username if isinstance(username, str) and username else None
+
+
+def get_current_user(session_token: str | None = Cookie(default=None, alias=SESSION_COOKIE_NAME)) -> str:
+    username = get_username_from_session_token(session_token)
     if not username:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid token payload",
+            detail="Not authenticated",
         )
     return username
 
@@ -191,6 +213,9 @@ def read_root(request: Request):
 
 @app.get("/register-page")
 def register_page(request: Request):
+    username = get_username_from_session_token(request.cookies.get(SESSION_COOKIE_NAME))
+    if username:
+        return RedirectResponse(url="/files-page", status_code=status.HTTP_303_SEE_OTHER)
     return templates.TemplateResponse(
         request=request,
         name="register.html",
@@ -199,6 +224,9 @@ def register_page(request: Request):
 
 @app.get("/login-page")
 def login_page(request: Request):
+    username = get_username_from_session_token(request.cookies.get(SESSION_COOKIE_NAME))
+    if username:
+        return RedirectResponse(url="/files-page", status_code=status.HTTP_303_SEE_OTHER)
     return templates.TemplateResponse(
         request=request,
         name="login.html",
@@ -207,6 +235,9 @@ def login_page(request: Request):
 
 @app.get("/files-page")
 def files_page(request: Request):
+    username = get_username_from_session_token(request.cookies.get(SESSION_COOKIE_NAME))
+    if not username:
+        return RedirectResponse(url="/login-page", status_code=status.HTTP_303_SEE_OTHER)
     return templates.TemplateResponse(
         request=request,
         name="files.html",
@@ -236,7 +267,7 @@ def register_user(user: UserCreate):
 
 
 @app.post("/login", response_model=TokenResponse)
-def login_user(user: UserLogin):
+def login_user(user: UserLogin, response: Response):
     with get_connection() as connection:
         db_user = connection.execute(
             "SELECT id, username, password_hash FROM users WHERE username = ?",
@@ -250,7 +281,14 @@ def login_user(user: UserLogin):
         )
 
     access_token = create_access_token(db_user["username"])
-    return TokenResponse(access_token=access_token)
+    set_session_cookie(response, access_token)
+    return TokenResponse(message="Login successful")
+
+
+@app.post("/logout", response_model=TokenResponse)
+def logout_user(response: Response):
+    clear_session_cookie(response)
+    return TokenResponse(message="Logout successful")
 
 
 @app.get("/me", response_model=UserOut)

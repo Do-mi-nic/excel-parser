@@ -67,7 +67,6 @@
     </main>
 
     <script>
-        const token = localStorage.getItem("access_token");
         const profileBox = document.getElementById("profile-box");
         const uploadForm = document.getElementById("upload-form");
         const uploadStatus = document.getElementById("upload-status");
@@ -76,22 +75,12 @@
         const refreshButton = document.getElementById("refresh-button");
         const logoutButton = document.getElementById("logout-button");
 
-        if (!token) {
-            window.location.href = "/login-page";
-        }
-
         async function apiFetch(url, options = {}) {
             const response = await fetch(url, {
-                ...options,
-                headers: {
-                    ...(options.headers || {}),
-                    Authorization: `Bearer ${token}`
-                }
+                ...options
             });
 
             if (response.status === 401) {
-                localStorage.removeItem("access_token");
-                localStorage.removeItem("username");
                 window.location.href = "/login-page";
                 return null;
             }
@@ -293,9 +282,8 @@
         });
 
         refreshButton.addEventListener("click", loadFiles);
-        logoutButton.addEventListener("click", () => {
-            localStorage.removeItem("access_token");
-            localStorage.removeItem("username");
+        logoutButton.addEventListener("click", async () => {
+            await fetch("/logout", { method: "POST" });
             window.location.href = "/login-page";
         });
 
