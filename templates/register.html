@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Регистрация</title>
+    <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+    <main class="auth-shell">
+        <section class="auth-card">
+            <a class="back-link" href="/">На главную</a>
+            <p class="eyebrow">Новый пользователь</p>
+            <h1>Регистрация</h1>
+            <form id="register-form" class="stack-form">
+                <label>
+                    <span>Имя пользователя</span>
+                    <input id="username" name="username" minlength="3" maxlength="50" required>
+                </label>
+                <label>
+                    <span>Пароль</span>
+                    <input id="password" name="password" type="password" minlength="6" maxlength="128" required>
+                </label>
+                <button class="button button-primary" type="submit">Создать аккаунт</button>
+            </form>
+            <p id="status" class="status-text" aria-live="polite"></p>
+            <p class="helper-text">Уже зарегистрированы? <a href="/login-page">Перейти ко входу</a></p>
+        </section>
+    </main>
+
+    <script>
+        const form = document.getElementById("register-form");
+        const statusText = document.getElementById("status");
+
+        form.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            statusText.textContent = "Создаем аккаунт...";
+
+            const payload = {
+                username: document.getElementById("username").value.trim(),
+                password: document.getElementById("password").value
+            };
+
+            try {
+                const response = await fetch("/register", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload)
+                });
+
+                const data = await response.json();
+                if (!response.ok) {
+                    statusText.textContent = data.detail || "Не удалось зарегистрироваться.";
+                    return;
+                }
+
+                statusText.textContent = `Пользователь ${data.username} создан. Сейчас перенаправим на страницу входа.`;
+                form.reset();
+                setTimeout(() => {
+                    window.location.href = "/login-page";
+                }, 1200);
+            } catch {
+                statusText.textContent = "Сервер недоступен. Попробуйте еще раз.";
+            }
+        });
+    </script>
+</body>
+</html>

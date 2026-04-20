@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Вход</title>
+    <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+    <main class="auth-shell">
+        <section class="auth-card">
+            <a class="back-link" href="/">На главную</a>
+            <p class="eyebrow">Авторизация</p>
+            <h1>Вход в кабинет</h1>
+            <form id="login-form" class="stack-form">
+                <label>
+                    <span>Имя пользователя</span>
+                    <input id="username" name="username" required>
+                </label>
+                <label>
+                    <span>Пароль</span>
+                    <input id="password" name="password" type="password" required>
+                </label>
+                <button class="button button-primary" type="submit">Войти</button>
+            </form>
+            <p id="status" class="status-text" aria-live="polite"></p>
+            <p class="helper-text">Еще нет аккаунта? <a href="/register-page">Зарегистрироваться</a></p>
+        </section>
+    </main>
+
+    <script>
+        const form = document.getElementById("login-form");
+        const statusText = document.getElementById("status");
+
+        form.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            statusText.textContent = "Проверяем данные...";
+
+            const payload = {
+                username: document.getElementById("username").value.trim(),
+                password: document.getElementById("password").value
+            };
+
+            try {
+                const response = await fetch("/login", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload)
+                });
+
+                const data = await response.json();
+                if (!response.ok) {
+                    statusText.textContent = data.detail || "Не удалось войти.";
+                    return;
+                }
+
+                localStorage.setItem("access_token", data.access_token);
+                localStorage.setItem("username", payload.username);
+                statusText.textContent = "Вход выполнен. Открываем кабинет...";
+                setTimeout(() => {
+                    window.location.href = "/files-page";
+                }, 800);
+            } catch {
+                statusText.textContent = "Сервер недоступен. Попробуйте еще раз.";
+            }
+        });
+    </script>
+</body>
+</html>
