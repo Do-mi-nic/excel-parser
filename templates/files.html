@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Управление файлами</title>
+    <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+    <main class="dashboard-shell">
+        <section class="dashboard-header">
+            <div>
+                <p class="eyebrow">Личный кабинет</p>
+                <h1>Управление Excel-файлами</h1>
+                <p class="hero-text">Загружайте, скачивайте, переименовывайте и удаляйте только свои файлы.</p>
+            </div>
+            <div class="header-actions">
+                <a class="button button-ghost" href="/login-page">Сменить аккаунт</a>
+                <button id="logout-button" class="button button-secondary" type="button">Выйти</button>
+            </div>
+        </section>
+
+        <section class="panel-grid">
+            <article class="panel">
+                <h2>Профиль</h2>
+                <div id="profile-box" class="profile-box">Проверяем авторизацию...</div>
+            </article>
+
+            <article class="panel">
+                <h2>Загрузка файла</h2>
+                <form id="upload-form" class="stack-form">
+                    <label>
+                        <span>Excel-файл</span>
+                        <input id="file-input" name="file" type="file" accept=".xlsx,.xls,.xlsm" required>
+                    </label>
+                    <button class="button button-primary" type="submit">Загрузить</button>
+                </form>
+                <p id="upload-status" class="status-text" aria-live="polite"></p>
+            </article>
+        </section>
+
+        <section class="panel">
+            <div class="panel-heading">
+                <h2>Мои файлы</h2>
+                <button id="refresh-button" class="button button-ghost" type="button">Обновить список</button>
+            </div>
+            <p id="files-status" class="status-text" aria-live="polite"></p>
+            <div class="table-wrap">
+                <table class="files-table">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>Сохраненное имя</th>
+                            <th>Исходное имя</th>
+                            <th>Загружен</th>
+                            <th>Действия</th>
+                        </tr>
+                    </thead>
+                    <tbody id="files-body">
+                        <tr>
+                            <td colspan="5" class="empty-state">Файлы пока не загружены.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        const token = localStorage.getItem("access_token");
+        const profileBox = document.getElementById("profile-box");
+        const uploadForm = document.getElementById("upload-form");
+        const uploadStatus = document.getElementById("upload-status");
+        const filesStatus = document.getElementById("files-status");
+        const filesBody = document.getElementById("files-body");
+        const refreshButton = document.getElementById("refresh-button");
+        const logoutButton = document.getElementById("logout-button");
+
+        if (!token) {
+            window.location.href = "/login-page";
+        }
+
+        async function apiFetch(url, options = {}) {
+            const response = await fetch(url, {
+                ...options,
+                headers: {
+                    ...(options.headers || {}),
+                    Authorization: `Bearer ${token}`
+                }
+            });
+
+            if (response.status === 401) {
+                localStorage.removeItem("access_token");
+                localStorage.removeItem("username");
+                window.location.href = "/login-page";
+                return null;
+            }
+
+            return response;
+        }
+
+        async function loadProfile() {
+            const response = await apiFetch("/me");
+            if (!response) {
+                return;
+            }
+
+            const data = await response.json();
+            if (!response.ok) {
+                profileBox.textContent = data.detail || "Не удалось загрузить профиль.";
+                return;
+            }
+
+            profileBox.innerHTML = `
+                <strong>Пользователь:</strong> ${data.username}<br>
+                <strong>ID:</strong> ${data.id}
+            `;
+        }
+
+        function createActionButton(label, className, onClick) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = `button button-small ${className}`;
+            button.textContent = label;
+            button.addEventListener("click", onClick);
+            return button;
+        }
+
+        function renderFilesTable(files) {
+            filesBody.innerHTML = "";
+
+            if (!files.length) {
+                filesBody.innerHTML = '<tr><td colspan="5" class="empty-state">Файлы пока не загружены.</td></tr>';
+                return;
+            }
+
+            files.forEach((file) => {
+                const row = document.createElement("tr");
+                const uploadIndexCell = document.createElement("td");
+                const filenameCell = document.createElement("td");
+                const originalFilenameCell = document.createElement("td");
+                const createdAtCell = document.createElement("td");
+                const actionsCell = document.createElement("td");
+
+                uploadIndexCell.textContent = file.upload_index;
+                filenameCell.textContent = file.filename;
+                originalFilenameCell.textContent = file.original_filename;
+                createdAtCell.textContent = file.created_at;
+                actionsCell.className = "action-cell";
+
+                actionsCell.appendChild(
+                    createActionButton("Скачать", "button-ghost", () => downloadFile(file.filename))
+                );
+                actionsCell.appendChild(
+                    createActionButton("Переименовать", "button-secondary", () => renameFile(file.filename))
+                );
+                actionsCell.appendChild(
+                    createActionButton("Удалить", "button-danger", () => deleteFile(file.filename))
+                );
+
+                row.appendChild(uploadIndexCell);
+                row.appendChild(filenameCell);
+                row.appendChild(originalFilenameCell);
+                row.appendChild(createdAtCell);
+                row.appendChild(actionsCell);
+                filesBody.appendChild(row);
+            });
+        }
+
+        async function loadFiles() {
+            filesStatus.textContent = "Загружаем список файлов...";
+            const response = await apiFetch("/my-files-db");
+            if (!response) {
+                return;
+            }
+
+            const data = await response.json();
+            if (!response.ok) {
+                filesStatus.textContent = data.detail || "Не удалось получить список файлов.";
+                return;
+            }
+
+            if (!data.files.length) {
+                renderFilesTable([]);
+                filesStatus.textContent = `Папка пользователя: ${data.user_folder}`;
+                return;
+            }
+
+            renderFilesTable(data.files);
+            filesStatus.textContent = `Папка пользователя: ${data.user_folder}`;
+        }
+
+        async function downloadFile(filename) {
+            const response = await apiFetch(`/download-excel/${encodeURIComponent(filename)}`);
+            if (!response) {
+                return;
+            }
+
+            if (!response.ok) {
+                const data = await response.json();
+                filesStatus.textContent = data.detail || "Не удалось скачать файл.";
+                return;
+            }
+
+            const blob = await response.blob();
+            const blobUrl = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = blobUrl;
+            link.download = filename;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            URL.revokeObjectURL(blobUrl);
+            filesStatus.textContent = `Файл ${filename} скачан.`;
+        }
+
+        async function renameFile(filename) {
+            const newFilename = window.prompt("Введите новое имя файла", filename);
+            if (!newFilename || newFilename === filename) {
+                return;
+            }
+
+            const response = await apiFetch(`/rename-excel/${encodeURIComponent(filename)}`, {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ new_filename: newFilename })
+            });
+            if (!response) {
+                return;
+            }
+
+            const data = await response.json();
+            filesStatus.textContent = response.ok
+                ? `Файл переименован: ${data.old_filename} -> ${data.new_filename}`
+                : (data.detail || "Не удалось переименовать файл.");
+
+            if (response.ok) {
+                loadFiles();
+            }
+        }
+
+        async function deleteFile(filename) {
+            if (!window.confirm(`Удалить файл ${filename}?`)) {
+                return;
+            }
+
+            const response = await apiFetch(`/delete-excel/${encodeURIComponent(filename)}`, {
+                method: "DELETE"
+            });
+            if (!response) {
+                return;
+            }
+
+            const data = await response.json();
+            filesStatus.textContent = response.ok
+                ? `Файл ${data.filename} удален.`
+                : (data.detail || "Не удалось удалить файл.");
+
+            if (response.ok) {
+                loadFiles();
+            }
+        }
+
+        uploadForm.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            const file = document.getElementById("file-input").files[0];
+            if (!file) {
+                uploadStatus.textContent = "Выберите файл для загрузки.";
+                return;
+            }
+
+            uploadStatus.textContent = "Загружаем файл...";
+            const formData = new FormData();
+            formData.append("file", file);
+
+            const response = await apiFetch("/upload-excel", {
+                method: "POST",
+                body: formData
+            });
+            if (!response) {
+                return;
+            }
+
+            const data = await response.json();
+            uploadStatus.textContent = response.ok
+                ? `Файл загружен как ${data.filename} (индекс ${data.upload_index}).`
+                : (data.detail || "Не удалось загрузить файл.");
+
+            if (response.ok) {
+                uploadForm.reset();
+                loadFiles();
+            }
+        });
+
+        refreshButton.addEventListener("click", loadFiles);
+        logoutButton.addEventListener("click", () => {
+            localStorage.removeItem("access_token");
+            localStorage.removeItem("username");
+            window.location.href = "/login-page";
+        });
+
+        loadProfile();
+        loadFiles();
+    </script>
+</body>
+</html>
